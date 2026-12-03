@@ -41,6 +41,7 @@ export class FormUpdateService {
   private discoveryFailCount: number = 0
   private updateTimer: number = -1
   private tickCount: number = 0
+  private updateInterval: number = UPDATE_INTERVAL_MS
   private formIds: string[] = []
   private lastSnapshot: string = ''
   private lastPersistedCore: string = ''
@@ -120,9 +121,12 @@ export class FormUpdateService {
   }
 
   private ensureUpdateTimer(): void {
-    if (this.updateTimer !== -1) {
+    const interval: number = AppStorage.get<boolean>(AppStorageKeyConstants.KEY_UI_ACTIVE) === false ? 10000 : UPDATE_INTERVAL_MS
+    if (this.updateTimer !== -1 && this.updateInterval === interval) {
       return
     }
+    this.stopUpdateTimer()
+    this.updateInterval = interval
     this.tickCount = 0
     this.updateTimer = setInterval((): void => {
       this.tickCount++
@@ -130,7 +134,7 @@ export class FormUpdateService {
         this.refreshFormIds(true)
       }
       this.pushUpdates(false)
-    }, UPDATE_INTERVAL_MS)
+    }, this.updateInterval)
   }
 
   // 发现已加桌卡片：有卡则启 1s tick，无卡停 tick；列表变化立即强推一次

@@ -96,6 +96,7 @@ export class AVPlayerService {
   private nativeStartupTimer: number = -1
   // 断点续播（P0-2）：进度定时器周期性落盘位置的 tick 计数（每 20 tick ≈ 5s 一次防抖写）
   private lastPlaybackPersistTickCount: number = 0
+  private nativeProgressTimerInterval: number = -1
   private playRequestId: number = 0
   private activePlaybackGeneration: number = -1
   private completionGeneration: number = -1
@@ -817,6 +818,10 @@ export class AVPlayerService {
     if (!this.isEngineLoaded()) {
       return
     }
+    if (this.nativeProgressTimer !== -1 && this.nativeProgressTimerInterval !== 250) {
+      const requestId: number = this.playRequestId
+      this.startNativeProgressTimer(this.currentFilePath, requestId)
+    }
     AppStorage.setOrCreate<boolean>(AppStorageKeyConstants.KEY_IS_PLAY, nativeAudio.isPlaying())
   }
 
@@ -1259,17 +1264,21 @@ export class AVPlayerService {
 
   private startNativeProgressTimer(fileUri: string, requestId: number): void {
     this.stopNativeProgressTimer()
+    this.nativeProgressTimerInterval = this.isUiActive() ? 250 : 1000
     this.nativeProgressTimer = setInterval(() => {
       if (requestId !== this.playRequestId || !this.isEngineLoaded()) {
         this.stopNativeProgressTimer()
         return
       }
       const position: number = nativeAudio.getPosition()
-      // 断点续播（P0-2）：每 20 tick（约 5s）防抖落盘一次播放位置，避免每 250ms 写盘
-      this.lastPlaybackPersistTickCount++
-      if (this.lastPlaybackPersistTickCount >= 20) {
-        this.lastPlaybackPersistTickCount = 0
-        this.persistLastPlayback(false)
+      const uiActive: boolean = this.isUiActive()
+      if (uiActive) {
+        // 断点续播：仅前台每约 5s 落盘，后台转场时由 onBackground 立即保存一次
+        this.lastPlaybackPersistTickCount++
+        if (this.lastPlaybackPersistTickCount >= 20) {
+          this.lastPlaybackPersistTickCount = 0
+          this.persistLastPlayback(false)
+        }
       }
       if (this.pendingSeekMs !== undefined && this.backendState === BackendState.PLAYING &&
         !nativeAudio.isCompleted() && !nativeAudio.hasFailed()) {
@@ -1278,10 +1287,10 @@ export class AVPlayerService {
           this.pendingSeekMs = undefined
         }
       }
-      if (!this.isSeeking && this.isUiActive()) {
+      if (!this.isSeeking && uiActive) {
         AppStorage.setOrCreate(AppStorageKeyConstants.KEY_PROGRESS, position)
       }
-      if (this.isUiActive()) {
+      if (uiActive) {
         AppStorage.setOrCreate(AppStorageKeyConstants.KEY_CURRENT_TIME, MediaTools.msToMmss(position))
       }
       this.sessionController.setProgressState(position)
@@ -1338,7 +1347,7 @@ export class AVPlayerService {
         this.sessionController.setPlayState(false)
         this.handlePlaybackCompleted(requestId)
       }
-    }, 250)
+    }, this.nativeProgressTimerInterval)
   }
 
   private stopNativeProgressTimer(): void {
@@ -1346,6 +1355,7 @@ export class AVPlayerService {
       clearInterval(this.nativeProgressTimer)
       this.nativeProgressTimer = -1
     }
+    this.nativeProgressTimerInterval = -1
   }
 
   private startNativeStartupCheck(fileUri: string, requestId: number): void {
