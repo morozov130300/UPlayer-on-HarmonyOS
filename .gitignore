@@ -26,3 +26,11 @@
 /.cache/
 /.zcode/
 /.bitfun/search/flashgrep-index/
+/signing/
+*.p12
+*.pfx
+*.p7b
+*.csr
+*.key
+*.keystore
+*.jks
